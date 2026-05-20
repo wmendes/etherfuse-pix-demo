@@ -92,12 +92,32 @@ elsewhere:
    straight to `createOnRamp`, the API rejects with `"Proxy account not
    found"`. That's why we register the PIX details before either ramp.
 
-6. **Off-ramp sandbox payouts don't actually complete.** Etherfuse docs
-   claim sandbox off-ramps auto-progress from `funded` (`processing` in the
-   shared types) to `completed`, but PIX off-ramps in particular sit in
-   `processing` indefinitely — there's no real PIX rail to send to and no
-   documented `simulateFiatSent`-style endpoint. We accept `processing` as
-   the terminal state for the demo and print a note.
+6. **PIX off-ramps don't auto-complete in the Etherfuse sandbox.** The docs
+   (`/guides/testing-offramps`) explicitly state: *"No fiat simulation
+   needed. Unlike onramps, there is no `fiat_received` step for offramps.
+   The sandbox processes the fiat payout automatically once the burn
+   transaction is confirmed on-chain."* In practice this is true for
+   MXN/SPEI but NOT for BRL/PIX. We verified the sandbox sees the burn —
+   the order's `confirmedTxSignature` is populated and its status moves
+   `created` → `funded` (mapped to `processing` in the shared types) — but
+   it then sits there indefinitely. After 25+ minutes the order's
+   `updatedAt` doesn't change and `completedAt` is `null`. Other things we
+   confirmed are correct (so it isn't a missing-prerequisite issue):
+   - the bank account is `compliant: true`, `status: "active"`
+   - the wallet is registered to the customer with `kycStatus: "approved"`
+   - all order fields (`bankAccountId`, `walletId`, `confirmedTxSignature`,
+     `sourceAsset`, `targetAsset`, `blockchain`) are populated
+   - there is no `/ramp/order/{id}/complete` or `simulateFiatSent` endpoint
+     in the documented surface (we checked the OpenAPI spec and the
+     `/sandbox-api/` section)
+   - the customer-facing status page has no admin controls
+   - claiming wallet ownership via `POST /ramp/customer/{id}/wallet` with
+     `claimOwnership: true` is rejected because the wallet is already
+     registered to the parent org
+   The auto-completion the docs describe is implemented for SPEI/Mexico
+   but apparently not yet wired up for PIX/Brazil in sandbox. We accept
+   `processing` (Etherfuse's `funded`) as the terminal demo state and
+   print a note explaining this.
 
 7. **On-ramp completion time varies.** It usually settles in ~30s after
    `simulateFiatReceived`, but we've seen it sit in `processing` for several

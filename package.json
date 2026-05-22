@@ -6,6 +6,7 @@
     "description": "End-to-end Brazilian PIX on/off-ramp demo against Etherfuse sandbox on Stellar testnet.",
     "scripts": {
         "dev": "tsx src/main.ts",
+        "transactions": "tsx src/list-transactions.ts",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {

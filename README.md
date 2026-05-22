@@ -54,6 +54,39 @@ A failed run ends with a `=== FAILED on step N ===` section showing the
 `[Etherfuse] METHOD URL …` and `[Etherfuse] Response (NNN): …` lines above
 that point identify the failing API call and Etherfuse's error body.
 
+## Listing orders
+
+`pnpm transactions` pages through `POST /ramp/orders` (the org-wide list
+endpoint scoped to your API key), filters to orders whose raw Etherfuse
+status is `funded` — the shared `processing` state, after the deposit/burn
+is on-chain but before payout — and splits them into on-ramp vs off-ramp:
+
+```
+$ pnpm transactions
+Fetching orders from https://api.sand.etherfuse.com/ramp/orders …
+Found 15 order(s) total.
+
+=== Processing on-ramp orders (5) ===
+  • a9c7425b-…  status=processing(funded)  100 BRL → ? TESOURO  age=18m   customer=3ab993c9-…
+  • 9f9d9c07-…  status=processing(funded)  100 BRL → ? TESOURO  age=52m   customer=3ab993c9-…
+  • d024e7b8-…  status=processing(funded)  100 BRL → ? TESOURO  age=45h44m customer=3ab993c9-…
+  • 4ce5cccb-…  status=processing(funded)  100 BRL → ? TESOURO  age=45h55m customer=3ab993c9-…
+  • 8a85fc37-…  status=processing(funded)  100 BRL → ? TESOURO  age=46h9m  customer=3ab993c9-…
+
+=== Processing off-ramp orders (3) ===
+  • 0a79fbe3-…  status=processing(funded)  43.30 TESOURO → ? BRL  age=45h2m   burn=57dc629308…  customer=3ab993c9-…
+  • 9870c1e0-…  status=processing(funded)  43.30 TESOURO → ? BRL  age=46h5m   burn=75877fccac…  customer=3ab993c9-…
+  • 7901e473-…  status=processing(funded)  43.30 TESOURO → ? BRL  age=46h16m  burn=917cc09da8…  customer=3ab993c9-…
+
+All statuses: canceled=1  completed=6  funded=8
+```
+
+Each line shows `status=<mapped>(<raw>)` (raw `funded` → shared `processing`);
+when raw and mapped match (e.g. `completed`) it collapses to one word. The
+on-ramp `→ TESOURO` and off-ramp `→ BRL` columns show `?` while the order
+is still `funded` — the mint/burn amount only populates once the order
+reaches `completed`.
+
 ## Sandbox quirks we hit (so future-you isn't surprised)
 
 The Etherfuse sandbox + portable library have a few gaps that this demo
@@ -101,8 +134,12 @@ elsewhere:
    the order's `confirmedTxSignature` is populated and its status moves
    `created` → `funded` (mapped to `processing` in the shared types) — but
    it then sits there indefinitely. After 25+ minutes the order's
-   `updatedAt` doesn't change and `completedAt` is `null`. Other things we
-   confirmed are correct (so it isn't a missing-prerequisite issue):
+   `updatedAt` doesn't change and `completedAt` is `null`. `pnpm
+   transactions` makes this directly observable across runs: in the sample
+   output above, three independent off-ramp orders are still in `funded`
+   45–46 hours after their burns were confirmed on-chain, each with a
+   populated `confirmedTxSignature`. Other things we confirmed are correct
+   (so it isn't a missing-prerequisite issue):
    - the bank account is `compliant: true`, `status: "active"`
    - the wallet is registered to the customer with `kycStatus: "approved"`
    - all order fields (`bankAccountId`, `walletId`, `confirmedTxSignature`,
@@ -119,15 +156,23 @@ elsewhere:
    `processing` (Etherfuse's `funded`) as the terminal demo state and
    print a note explaining this.
 
-7. **On-ramp completion time varies.** It usually settles in ~30s after
-   `simulateFiatReceived`, but we've seen it sit in `processing` for several
-   minutes. The on-ramp polling timeout is 10 min.
+7. **On-ramp completion time varies, and can hang in `funded` too.** It
+   usually settles in ~30s after `simulateFiatReceived`, but we've seen it
+   sit in `processing` for several minutes — and `pnpm transactions` has
+   surfaced something stronger: on-ramps that received `simulateFiatReceived`
+   (so they reached `funded`, not just `created`) and then stayed there for
+   45+ hours, never advancing to `completed`. In the sample output above
+   that's the three oldest on-ramp rows (`d024e7b8…`, `4ce5cccb…`,
+   `8a85fc37…`). Treat the 10 min on-ramp polling timeout as a best-effort
+   bound, not a guarantee; the sandbox can drop on-ramps in the same
+   `funded` limbo as off-ramps, just less often.
 
 ## Project layout
 
 ```
 src/
 ├── main.ts                # 20-step orchestrator
+├── list-transactions.ts   # `pnpm transactions` — list processing orders by ramp
 ├── logger.ts              # step / section / ok / info / fail helpers
 ├── stellar.ts             # Friendbot + sign-and-submit on testnet
 ├── etherfuse-extras.ts    # POST /ramp/bank-account (PIX shape) — gap above
